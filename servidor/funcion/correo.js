@@ -27,6 +27,11 @@ async function aDrive(env, ruta, nombre, tipo, u, idem) {
   if (!j.id) throw new Error('Drive ' + r.status + ' ' + (j.error || ''));
   return j.id;
 }
+async function unir(env) {
+  const r = await fetch(env.DRIVE_URL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ clave: env.CLAVE_DRIVE, unir: true }), signal: AbortSignal.timeout(60000) });
+  const j = await r.json().catch(() => ({ error: 'no respondió el programa de Drive; revisar cómo se publicó' }));
+  return { unido: j.unido === true, motivo: j.error };
+}
 async function archivar(env) {
   let n = 0;
   for (const a of await rpc(env, 'ch_cola_archivo', { cuantos: 2 })) try {
@@ -37,8 +42,16 @@ async function archivar(env) {
   } catch (e) { console.error('Archivo', e.message); }
   return n;
 }
-export async function manejar(req, env) {
+// Las claves internas las genera la base y viven en Vault: nadie las escribe ni las copia. Se recuerdan 5 minutos.
+let conf, leida = 0;
+async function completa(env, fresca) {
+  if (env.CLAVE_CORREO) return env;
+  if (fresca || !conf || Date.now() - leida > 300000) { conf = await rpc(env, 'ch_config', {}); leida = Date.now(); }
+  return { ...env, ...conf };
+}
+export async function manejar(req, entorno) {
   if (req.method !== 'POST') return di({ error: 'POST' }, 405);
+  const env = await completa(entorno, new URL(req.url).pathname.endsWith('/unir'));
   if (new URL(req.url).pathname.endsWith('/evento')) {
     const t = await req.text();
     if (!await firmaValida(env.RESEND_WEBHOOK_SECRET, req.headers, t)) return di({ error: 'firma' }, 401);
@@ -55,7 +68,10 @@ export async function manejar(req, env) {
     await rpc(env, 'ch_respaldado', { archivo: id });
     return di({ id });
   }
-  const cola = await rpc(env, 'ch_cola', { cuantos: 25 });
+  // Une la base con el programa de Drive. Se usa una sola vez, apenas se publica.
+  if (new URL(req.url).pathname.endsWith('/unir')) return di(env.DRIVE_URL ? await unir(env) : { unido: false, motivo: 'falta drive_url' });
+  // Mientras falte algún dato de envío, los correos quedan esperando.
+  const cola = env.RESEND_API_KEY && env.CORREO_DE && env.DIRECCION ? await rpc(env, 'ch_cola', { cuantos: 25 }) : [];
   let ok = 0;
   for (const [n, a] of cola.entries()) {
     let ext = null, huella = null, error = null, parar = false, cupo = false;

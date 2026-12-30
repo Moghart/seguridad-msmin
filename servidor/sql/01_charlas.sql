@@ -259,5 +259,5 @@ create function charlas.primer_relator(r text,n text,car text,m text) returns te
 do $$declare f record;begin
  for f in select p.oid::regprocedure s,n.nspname e,p.proname n from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='charlas' or (n.nspname='public' and p.proname like 'ch\_%') loop
   execute format('revoke all on function %s from public,anon,authenticated,service_role',f.s);
-  if f.e='public' then execute format('grant execute on function %s to %s',f.s,case when f.n in('ch_cola','ch_enviado','ch_evento','ch_soltar','ch_cola_archivo','ch_archivado','ch_respaldo','ch_respaldado') then 'service_role' else 'anon' end);end if;
+  if f.e='public' then execute format('grant execute on function %s to %s',f.s,case when f.n in('ch_cola','ch_enviado','ch_evento','ch_soltar','ch_cola_archivo','ch_archivado','ch_respaldo','ch_respaldado','ch_config') then 'service_role' else 'anon' end);end if;
  end loop;end$$;
